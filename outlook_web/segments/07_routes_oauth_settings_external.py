@@ -1551,6 +1551,68 @@ def api_external_get_emails():
     return jsonify({'success': False, 'error': '无法获取邮件，所有方式均失败', 'details': all_errors})
 
 
+@app.route('/api/external/emails/detail', methods=['GET'])
+@csrf_exempt
+@api_key_required
+def api_external_get_email_detail():
+    """对外 API：通过 API Key 获取单封邮件完整详情（含完整正文）"""
+    email_addr = get_query_arg_preserve_plus('email', '').strip()
+    message_id = (
+        get_query_arg_preserve_plus('id', '')
+        or get_query_arg_preserve_plus('message_id', '')
+    ).strip()
+    folder = normalize_folder_name(request.args.get('folder', 'inbox'))
+    method = str(request.args.get('method', 'graph') or 'graph').strip().lower()
+    id_mode = str(request.args.get('id_mode', '') or '').strip().lower()
+    prefer_local = str(request.args.get('prefer_local', '1')).strip().lower() not in (
+        '0', 'false', 'no', 'off'
+    )
+
+    if not email_addr:
+        return jsonify({'success': False, 'error': '缺少 email 参数'}), 400
+    if not message_id:
+        return jsonify({'success': False, 'error': '缺少 id 参数'}), 400
+    if folder not in ('inbox', 'junkemail', 'deleteditems', 'all'):
+        return jsonify({'success': False, 'error': 'folder 参数无效'}), 400
+    if method not in ('graph', 'imap'):
+        return jsonify({'success': False, 'error': 'method 参数无效'}), 400
+
+    account = resolve_account_for_email_api(email_addr)
+    if not account:
+        return jsonify({'success': False, 'error': '邮箱账号不存在'}), 404
+
+    try:
+        result = fetch_email_detail_for_account(
+            account,
+            message_id,
+            method,
+            folder,
+            id_mode,
+            prefer_local=prefer_local,
+        )
+    except Exception as exc:
+        return jsonify({'success': False, 'error': '获取邮件详情失败: %s' % exc}), 502
+
+    if not isinstance(result, dict) or not result.get('success'):
+        error = result.get('error') if isinstance(result, dict) else '获取邮件详情失败'
+        code = str(result.get('code') or '') if isinstance(result, dict) else ''
+        error_text = str(error or '')
+        status = 404 if (
+            'NOT_FOUND' in code.upper()
+            or 'not found' in error_text.lower()
+            or '不存在' in error_text
+        ) else 502
+        return jsonify({'success': False, 'error': error or '获取邮件详情失败'}), status
+
+    email_obj = result.get('email') or {}
+    allowed = (
+        'id', 'subject', 'from', 'to', 'cc', 'date',
+        'body', 'body_type', 'has_attachments', 'attachments',
+    )
+    out = {key: email_obj.get(key) for key in allowed if key in email_obj}
+    return jsonify({'success': True, 'email': out})
+
+
 @app.route('/api/external/outlook/upload', methods=['POST'])
 @csrf_exempt
 @api_key_required

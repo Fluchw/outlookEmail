@@ -38,6 +38,7 @@
 | --- | --- | --- | --- | --- |
 | GET | `/api/external/accounts` | API Key | JSON | 获取普通邮箱账号列表 |
 | GET | `/api/external/emails` | API Key | JSON | 获取指定邮箱邮件列表 |
+| GET | `/api/external/emails/detail` | API Key | JSON | 获取单封邮件完整详情（含完整正文） |
 | POST | `/api/external/outlook/upload` | API Key | JSON | 上传 Outlook 邮箱账号密码到上传表（默认未授权，支持单条/批量） |
 | POST | `/api/external/accounts` | API Key（读写） | JSON | 批量导入正式邮箱账号（可指定分组、标签） |
 | DELETE | `/api/external/accounts/email/<email_addr>` | API Key（读写） | JSON | 按邮箱删除正式账号 |
@@ -561,6 +562,50 @@ curl -H "X-API-Key: your-api-key" \
 4. `user@googlemail.com`
 
 如果使用回退候选命中，响应会包含 `resolved_query_email`、`fallback_used`、`fallback_email` 等字段。
+
+### GET `/api/external/emails/detail`
+
+通过 API Key 获取单封邮件完整详情（含完整正文），适合读取列表 `body_preview` 中不包含的正文内容（如验证码）。列表接口仍只返回 255 字符 `body_preview`。
+
+#### 查询参数
+
+| 参数 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `email` | string | 是 | 主邮箱或别名邮箱 |
+| `id` | string | 是 | 邮件 ID（`/api/external/emails` 返回的 `id`；也兼容 `message_id`） |
+| `folder` | string | 否 | `inbox`（默认）、`junkemail`、`deleteditems`、`all` |
+| `method` | string | 否 | `graph`（默认）或 `imap` |
+| `id_mode` | string | 否 | 列表返回的 `id_mode`（IMAP 时使用） |
+| `prefer_local` | bool-like | 否 | 默认 `1`；优先读取本地保留正文缓存 |
+
+#### 请求示例
+
+```bash
+curl -H "X-API-Key: your-api-key" \
+  "http://localhost:5000/api/external/emails/detail?email=user@outlook.com&id=AAMk...&folder=inbox&prefer_local=1"
+```
+
+#### 成功响应示例
+
+```json
+{
+  "success": true,
+  "email": {
+    "id": "AAMk...",
+    "subject": "Verification code",
+    "from": "noreply@adobe.com",
+    "to": "user@outlook.com",
+    "cc": "",
+    "date": "2026-12-19T15:50:43Z",
+    "body": "<html>...</html>",
+    "body_type": "html",
+    "has_attachments": false,
+    "attachments": []
+  }
+}
+```
+
+`body` 为完整正文，`body_type` 为 `html` 或 `text`。缺少参数返回 400，账号不存在返回 404，API Key 无效返回 401。
 
 ### POST `/api/external/outlook/upload`
 
